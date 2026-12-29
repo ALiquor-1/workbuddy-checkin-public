@@ -68,15 +68,22 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: 安装加密依赖（令牌轮换回写用）
+        run: python -m pip install --quiet pynacl
+
       - name: 生成推送配置（可选）
         run: |
           python scripts/gen_notify_config.py "$HOME/.workbuddy/scripts/notify_config.json"
 
-      - name: 环境自检（只读）
+      - name: 环境自检（只读；跳过刷新以避免额外轮换）
+        env:
+          WB_ROTATE_SKIP: "1"
         run: python scripts/workbuddy_checkin.py --diagnose
 
       - name: 执行每日签到 + 成长中心（小小熊旅行 / 礼物 / 任务 / 盲盒）
         id: growth
+        env:
+          WB_ROTATE_OUT: ${{ runner.temp }}/wb_rotate.json
         run: |
           ARGS=""
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.check_only }}" = "true" ]; then
@@ -88,6 +95,17 @@ jobs:
           set -e
           echo "growth_exit_code=$rc" >> "$GITHUB_OUTPUT"
           exit $rc
+
+      - name: 回写轮换后的长效令牌（自动续期，无需手动重跑）
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.WB_GH_TOKEN }}
+          WB_ROTATE_OUT: ${{ runner.temp }}/wb_rotate.json
+        run: python scripts/update_github_secret.py
+
+      - name: 清理临时轮换文件
+        if: always()
+        run: rm -f "${{ runner.temp }}/wb_rotate.json"
 
       - name: 失败时终止任务（触发 GitHub 失败通知）
         if: steps.growth.outcome != 'success'

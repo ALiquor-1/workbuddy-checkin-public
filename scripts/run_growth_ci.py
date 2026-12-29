@@ -46,7 +46,39 @@ def _decode_jwt_uid(access_token):
     return ""
 
 
+def _write_rotate_file(path, new_rt):
+    """把轮换出的新长效令牌写入 0600 临时文件，供后续步骤回写 GitHub Secret。"""
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"refresh_token": new_rt}, f)
+
+
 def _resolve_token_and_domain():
+    # 长效令牌通道：自己刷新并把轮换出的新令牌落盘（WB_ROTATE_OUT），
+    # 由 update_github_secret.py 回写 Secret，实现自动续期、无需本机重跑。
+    rt = (os.environ.get("WB_REFRESH_TOKEN") or "").strip()
+    rotate_out = (os.environ.get("WB_ROTATE_OUT") or "").strip()
+    if rt and not wb_ci._looks_like_envelope(rt):
+        new_at, new_rt, err = wb_ci.refresh_access_token(rt)
+        if not new_at:
+            return None, None, None, (
+                "长效令牌刷新失败：%s。请在本机重新登录 WorkBuddy 客户端后运行 "
+                "`python scripts/sync_token_to_github.py` 更新 WB_REFRESH_TOKEN。" % err)
+        if rotate_out and new_rt and new_rt != rt:
+            try:
+                _write_rotate_file(rotate_out, new_rt)
+            except Exception as e:
+                print("WARN: 无法写入令牌轮换文件：%s" % str(e)[:120], file=sys.stderr)
+        _rt2, _at2, env_domain = wb_ci._env_credential()
+        domain = env_domain or "www.workbuddy.cn"
+        uid = (os.environ.get("WB_UID") or "").strip() or _decode_jwt_uid(new_at)
+        if not uid:
+            return None, None, None, "无法从接口令牌解析账号 ID（sub），可补充 Secret WB_UID"
+        return new_at, domain, uid, None
+
     dummy = {"detail": {}}
     token, domain, err = wb_ci.resolve_credential(dummy)
     if err or not token:

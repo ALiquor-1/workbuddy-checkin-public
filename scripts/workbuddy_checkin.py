@@ -892,6 +892,9 @@ def diagnose():
         if cred["envelope"]:
             cred["hint"] = ("填的是加密信封，云端无法解密；请改为填入明文长效令牌"
                             "（本机运行 sync_token_to_github.py 导出）")
+        elif (os.environ.get("WB_ROTATE_SKIP") or "") == "1":
+            # 刷新会轮换长效令牌；该步骤跳过换取，由后续步骤统一刷新并回写 Secret
+            cred["refresh_skipped"] = True
         else:
             # 只做换取尝试，不签到（刷新本身不产生副作用）
             _at, _new_rt, err = refresh_access_token(rt)

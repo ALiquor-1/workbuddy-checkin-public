@@ -1,0 +1,27 @@
+name: 保活（防止定时任务因 60 天无活动停用）
+
+# GitHub 规定：仓库连续 60 天无提交会自动停用 schedule 工作流。
+# 本工作流每周追加一个空提交（不改文件内容）并确保 checkin.yml 处于启用状态，
+# 与「令牌自动轮换回写」配合，实现长期无人值守。
+
+on:
+  schedule:
+    - cron: '20 3 * * 1'   # 每周一 03:20 UTC（北京时间 11:20）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 追加保活空提交并确保签到工作流启用
+        env:
+          GH_TOKEN: ${{ secrets.WB_GH_TOKEN }}
+          KEEPALIVE_BRANCH: main
+        run: python3 scripts/keepalive.py

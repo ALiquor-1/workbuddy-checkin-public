@@ -33,7 +33,7 @@
    gh workflow run checkin.yml
    ```
    等待本次运行完成（`gh run list --limit 1` / `gh run watch`），确认结果为 `success` 后，向用户汇报本次脱敏战报（签到状态、补签/连登/盲盒/小小熊状态）。
-   > ⚠️ 注意：GitHub 规定若仓库连续 **60 天没有任何提交**会自动暂停定时工作流；刚好与 `WB_REFRESH_TOKEN` 约 60 天有效期一致，届时收到 GitHub 邮件提醒后重跑一次 `python scripts/sync_token_to_github.py` 即可续期。
+   > 注意：GitHub 规定若仓库连续 **60 天没有任何提交**会自动暂停定时工作流。本 fork 已内置「令牌自动轮换回写」+ `keepalive.yml` 每周保活，正常无需手动重跑；仅当令牌已彻底失效时才需重新登录客户端并手动同步一次（详见「凭据续期」）。
 
 ---
 
@@ -253,14 +253,30 @@ python scripts/sync_token_to_github.py \
 
 ---
 
-## 凭据续期
+## 凭据续期（自动轮换，无需本机重跑）
+
+本 fork 在云端自动完成续期：每次刷新长效令牌都会轮换出新值，工作流将其加密回写 Secret。
+
+| 步骤 | 说明 |
+|---|---|
+| `run_growth_ci.py` | 用 `WB_REFRESH_TOKEN` 换取接口令牌，并把轮换出的新长效令牌写入 0600 临时文件（`WB_ROTATE_OUT`） |
+| `update_github_secret.py` | 用 `WB_GH_TOKEN` 调用 GitHub API，加密回写 `WB_REFRESH_TOKEN`，随后删除临时文件；值不回显 |
+| `keepalive.yml` + `keepalive.py` | 每周一追加一个空提交并确保 `checkin.yml` 处于启用状态，避免 60 天无活动被停用 |
+
+需要额外配置一个 Secret：
+
+| Secret | 用途 |
+|---|---|
+| `WB_GH_TOKEN` | 对该仓库有 **Secrets 写**（及 contents 写，用于保活提交）权限的 GitHub Token |
+
+只要定时任务持续运行，令牌就会不断续期，无需再在本机执行 `sync_token_to_github.py`。
+仅在令牌已彻底失效（例如长期停用后过期）时，才需要重新登录客户端并手动同步一次。
 
 | 通道 | 有效期 | 续期方式 |
 |---|---|---|
-| `WB_REFRESH_TOKEN`（长效令牌） | 约 60 天 | 重新登录客户端后，本机重跑 `python scripts/sync_token_to_github.py` |
-| `WB_ACCESS_TOKEN`（短效令牌） | 约 2 个月 | 同上 |
+| `WB_REFRESH_TOKEN`（长效令牌） | 约 30 天/次，每次刷新自动轮换 | 云端自动回写，无需操作 |
+| `WB_ACCESS_TOKEN`（短效令牌） | 约 2 个月 | 本机重跑 `python scripts/sync_token_to_github.py` |
 
-续期脚本会覆盖旧 Secret，无需其他操作。依赖「失败推送」通道即可在过期时收到提醒。
 
 ---
 
